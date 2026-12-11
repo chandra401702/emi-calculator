@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EMI Calculator</title>
+  <style>
+    :root {
+      --bg: #e6f4f1;
+      --card: #ffffff;
+      --text: #134e4a;
+      --muted: #5f7f7a;
+      --primary: #0f766e;
+      --primary-light: #ccfbf1;
+      --border: #a7d7cf;
+      --error: #c2410c;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .card {
+      background: var(--card);
+      width: 100%;
+      max-width: 440px;
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+      padding: 28px 24px;
+    }
+
+    h1 {
+      margin: 0 0 4px;
+      font-size: 1.5rem;
+      color: var(--primary);
+    }
+
+    .subtitle {
+      margin: 0 0 24px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .field { margin-bottom: 18px; }
+
+    label {
+      display: block;
+      font-weight: 600;
+      font-size: 0.9rem;
+      margin-bottom: 6px;
+    }
+
+    .input-row { display: flex; gap: 8px; }
+
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 1rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      outline: none;
+    }
+
+    input:focus, select:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-light);
+    }
+
+    select { width: auto; }
+
+    button {
+      width: 100%;
+      padding: 12px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #fff;
+      background: var(--primary);
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    button:hover { opacity: 0.92; }
+
+    .error {
+      color: var(--error);
+      font-size: 0.85rem;
+      margin-top: 12px;
+      min-height: 1em;
+    }
+
+    .result {
+      margin-top: 20px;
+      padding: 18px;
+      background: var(--primary-light);
+      border-radius: 10px;
+      display: none;
+    }
+
+    .result.show { display: block; }
+
+    .emi-label { font-size: 0.85rem; color: var(--muted); }
+
+    .emi-value {
+      font-size: 2rem;
+      font-weight: 700;
+      color: var(--primary);
+      margin: 4px 0 14px;
+    }
+
+    .breakdown {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.9rem;
+      padding: 6px 0;
+      border-top: 1px solid rgba(15, 118, 110, 0.2);
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>EMI Calculator</h1>
+    <p class="subtitle">Find your monthly loan instalment</p>
+
+    <form id="emiForm" novalidate>
+      <div class="field">
+        <label for="amount">Loan amount (₹)</label>
+        <input type="number" id="amount" placeholder="e.g. 500000" min="1" />
+      </div>
+
+      <div class="field">
+        <label for="rate">Interest rate (% per year)</label>
+        <input type="number" id="rate" placeholder="e.g. 10.5" min="0" step="0.01" />
+      </div>
+
+      <div class="field">
+        <label for="tenure">Loan tenure</label>
+        <div class="input-row">
+          <input type="number" id="tenure" placeholder="e.g. 5" min="1" />
+          <select id="tenureType" aria-label="Tenure unit">
+            <option value="years">Years</option>
+            <option value="months">Months</option>
+          </select>
+        </div>
+      </div>
+
+      <button type="submit">Calculate EMI</button>
+      <p class="error" id="error"></p>
+    </form>
+
+    <section class="result" id="result" aria-live="polite">
+      <div class="emi-label">Monthly EMI</div>
+      <div class="emi-value" id="emiValue">₹0</div>
+      <div class="breakdown"><span>Principal amount</span><strong id="principalValue"></strong></div>
+      <div class="breakdown"><span>Total interest</span><strong id="interestValue"></strong></div>
+      <div class="breakdown"><span>Total payment</span><strong id="totalValue"></strong></div>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById("emiForm");
+    const errorEl = document.getElementById("error");
+    const resultEl = document.getElementById("result");
+
+    // Format numbers in Indian style, e.g. ₹1,23,456.78
+    function formatINR(value) {
+      return "₹" + value.toLocaleString("en-IN", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+    }
+
+    // EMI = P × r × (1 + r)^n / ((1 + r)^n − 1)
+    // P = principal, r = monthly interest rate, n = number of months
+    function calculateEMI(principal, annualRate, months) {
+      const r = annualRate / 12 / 100;
+      if (r === 0) return principal / months; // zero-interest loan
+      const factor = Math.pow(1 + r, months);
+      return (principal * r * factor) / (factor - 1);
+    }
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      errorEl.textContent = "";
+
+      const principal = parseFloat(document.getElementById("amount").value);
+      const rate = parseFloat(document.getElementById("rate").value);
+      const tenure = parseFloat(document.getElementById("tenure").value);
+      const tenureType = document.getElementById("tenureType").value;
+
+      if (isNaN(principal) || principal <= 0) {
+        return showError("Please enter a valid loan amount.");
+      }
+      if (isNaN(rate) || rate < 0 || rate > 100) {
+        return showError("Please enter an interest rate between 0 and 100.");
+      }
+      if (isNaN(tenure) || tenure <= 0) {
+        return showError("Please enter a valid loan tenure.");
+      }
+
+      const months = Math.round(tenureType === "years" ? tenure * 12 : tenure);
+      if (months < 1) {
+        return showError("Tenure must be at least 1 month.");
+      }
+
+      const emi = calculateEMI(principal, rate, months);
+      const totalPayment = emi * months;
+      const totalInterest = totalPayment - principal;
+
+      document.getElementById("emiValue").textContent = formatINR(emi);
+      document.getElementById("principalValue").textContent = formatINR(principal);
+      document.getElementById("interestValue").textContent = formatINR(totalInterest);
+      document.getElementById("totalValue").textContent = formatINR(totalPayment);
+      resultEl.classList.add("show");
+    });
+
+    function showError(message) {
+      errorEl.textContent = message;
+      resultEl.classList.remove("show");
+    }
+  </script>
+</body>
+</html>
